@@ -1,0 +1,96 @@
+# NOVA CRM — self-hosted stack (dual hosting: this compose is the
+# self-hosted mode; NOVA Cloud runs the same images with managed Postgres).
+#
+#   cp .env.example .env   # set DOMAIN + strong secrets first
+#   docker compose up -d --build
+#
+# Topology: Caddy (TLS, reverse proxy) -> frontend (nginx static SPA)
+#                                    \-> backend (FastAPI :8000, /api/*)
+#           backend -> db (PostgreSQL, named volume, never published)
+# Frontend is built with empty VITE_API_BASE_URL: same-origin API via Caddy.
+
+name: nova-crm
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nova_crm}
+      POSTGRES_USER: ${POSTGRES_USER:-nova}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nova} -d ${POSTGRES_DB:-nova_crm}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks: [internal]
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-nova}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-nova_crm}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-10080}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://${DOMAIN:-localhost}}
+      APP_ENV: ${APP_ENV:-production}
+      HOSTING_MODE: self_hosted
+      AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-30}
+      IDENTITY_ISSUER: ${IDENTITY_ISSUER:-}
+      IDENTITY_CLIENT_ID: ${IDENTITY_CLIENT_ID:-nova-crm}
+      IDENTITY_AUDIENCE: ${IDENTITY_AUDIENCE:-nova-crm}
+      IDENTITY_CLIENT_SECRET: ${IDENTITY_CLIENT_SECRET:-}
+      IDENTITY_JWKS_URL: ${IDENTITY_JWKS_URL:-}
+      IDENTITY_REDIRECT_URIS: ${IDENTITY_REDIRECT_URIS:-https://${DOMAIN:-localhost}/#/auth/sso/callback}
+      PLATFORM_ADMIN_EMAIL: ${PLATFORM_ADMIN_EMAIL:-}
+      PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)\""]
+      interval: 20s
+      timeout: 6s
+      retries: 5
+      start_period: 30s
+    networks: [internal]
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    networks: [internal]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+      - backend
+    networks: [internal]
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    driver: bridge
