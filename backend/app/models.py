@@ -17,6 +17,7 @@ class Company(Base):
     name = Column(String(255), nullable=False)
     slug = Column(String(120), unique=True, nullable=False, index=True)
     hosting_mode = Column(String(30), default="cloud")  # cloud | self_hosted
+    business_mode = Column(String(10), default="b2b")  # b2b | b2c
     plan = Column(String(50), default="trial")
     entitlements = Column(Text, default='["crm"]')
     language = Column(String(10), default="ar")
@@ -46,6 +47,9 @@ class User(Base):
     status = Column(String(30), default="active")  # active | pending | invited | disabled
     language = Column(String(10), default="ar")
     invite_token = Column(String(255), nullable=True, index=True)
+    # Password reset: only the sha256 hash is stored, with expiry (0003).
+    password_reset_token_hash = Column(String(64), nullable=True, index=True)
+    password_reset_expires_at = Column(DateTime(timezone=True), nullable=True)
     identity_iss = Column(String(512), nullable=True)
     identity_sub = Column(String(255), nullable=True)
     created_at = Column(DateTime(timezone=True), default=now)
@@ -95,6 +99,25 @@ RESOURCES = {
     "payments": _SALES + ["accountant"],
     "pipeline_stages": ["sales_manager"],
     "feature_flags": [],  # company_manager only (plus /features approve|disable)
+    # --- enhancements (migration 0002) ---
+    "contacts": _SALES + ["accountant"],
+    "accounts": _SALES + ["accountant"],
+    "custom_fields": ["sales_manager"],
+    "lead_forms": ["sales_manager"],
+    "sales_targets": ["sales_manager"],
+    "automation_rules": ["sales_manager"],
+    # Sensitive / system-managed: dedicated endpoints only, never generic CRUD
+    # (secrets are stored hashed under ``_``-prefixed data keys, which the
+    # serializer strips).
+    "automation_executions": [],
+    "api_keys": [],
+    "webhooks": [],
+    "webhook_deliveries": [],
+    "connected_apps": [],
+    "tenant_integrations": [],
+    "ai_proposals": _SALES,
+    "ai_credit_ledger": [],
+    "import_jobs": _SALES,
 }
 
 def _make_resource(name):

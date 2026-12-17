@@ -53,8 +53,9 @@ describe('i18n parity', () => {
     expect(missing).toEqual([]);
   });
 
-  test("every static t('key') used in App.jsx exists", () => {
-    const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  test("every static t('key') used in App/enhance/ui exists", () => {
+    const src = ['../src/App.jsx', '../src/enhance.jsx', '../src/ui.jsx']
+      .map((f) => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
     const used = new Set();
     for (const m of src.matchAll(/\bt\('([A-Za-z0-9_]+)'\)/g)) used.add(m[1]);
     const missing = [...used].filter((k) => !(k in messages.en));
@@ -62,15 +63,16 @@ describe('i18n parity', () => {
     expect(used.size).toBeGreaterThan(100);
   });
 
-  test('navigation is exactly the eight simple areas', () => {
-    const src = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-    const m = src.match(/const NAV = \[([^\]]+)\]/);
-    const nav = [...m[1].matchAll(/'([a-z]+)'/g)].map((x) => x[1]);
-    expect(nav).toEqual(['dashboard', 'leads', 'deals', 'quotations',
-      'invoices', 'payments', 'reports', 'settings']);
-    for (const id of nav) {
-      expect(messages.en[`nav_${id}`]).toBeTruthy();
-      expect(messages.en[`${id}Sub`]).toBeTruthy();
+  test('navigation: core eight plus enhancement sections, all labelled', async () => {
+    const { ALL_NAV, CORE_NAV, NAV_GROUPS } = await import('../src/enhancements.js');
+    for (const id of CORE_NAV) expect(ALL_NAV).toContain(id);
+    expect(ALL_NAV.length).toBe(18);
+    for (const id of ALL_NAV) {
+      expect(messages.en[`nav_${id}`], `nav_${id}`).toBeTruthy();
+      expect(messages.en[`${id}Sub`], `${id}Sub`).toBeTruthy();
+    }
+    for (const group of NAV_GROUPS) {
+      expect(messages.en[`group_${group.key}`], `group_${group.key}`).toBeTruthy();
     }
   });
 });

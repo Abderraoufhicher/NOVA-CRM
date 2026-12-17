@@ -5,40 +5,28 @@ import {
   extractUser, getToken, resourceCreate, resourceDelete, resourceList, resourceUpdate, setToken,
 } from './api.js';
 import {
-  CURRENCIES, DEFAULT_STAGES, INVOICE_STATUSES, LEAD_SOURCES, LEAD_STATUSES,
+  DEFAULT_STAGES, INVOICE_STATUSES, LEAD_SOURCES, LEAD_STATUSES,
   PAYMENT_METHODS, PAYMENT_STATUSES, QUOTATION_STATUSES, ROLES, asArray, canConfirmPayments,
-  daysOverdue, filterRecords, flattenObject, fmtDate, fmtDateTime, fmtMoney, fmtNumber,
-  fmtPercent, initials, invoiceBalance, isAdmin, isOverdue, lineTotal, listTotal, paginate,
-  pick, quotationTotals, recordAmount, recordName, sortRecords, userRole,
+  currencyOptions, daysOverdue, flattenObject, fmtDate, fmtDateTime, fmtMoney, fmtNumber,
+  fmtPercent, initials, invoiceBalance, isAdmin, isOverdue, lineTotal, listTotal,
+  pick, quotationTotals, recordAmount, recordName, userRole,
 } from './utils.js';
+import {
+  Badge, FormModal, Icon, KpiCard, Modal, MoneyGroups, PageHead, Pagination,
+  ScoreBadge, StateView, Toolbar, act, customerOptions, errText, labelFor,
+  statusLabel, useEndpoint, useListControls, useResource,
+} from './ui.jsx';
+import {
+  ALL_NAV, INTEGRATIONS, NAV_GROUPS, entityLabelKeys, groupByCurrency, normalizeMode,
+} from './enhancements.js';
+import {
+  Accounts, AiAssistant, Automations, Billing, BriefingModal, Contacts,
+  CustomFields, Developer, FloatingAi, ForecastSection, ImportWizard,
+  Integrations, LeadForms, LeadScoring, SampleBanner, SetupGuide, Targets,
+  WorkspaceSettings,
+} from './enhance.jsx';
 
-const NAV = ['dashboard', 'leads', 'deals', 'quotations', 'invoices', 'payments', 'reports', 'settings'];
-
-const ICON_PATHS = {
-  dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
-  leads: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
-  deals: 'M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z',
-  quotations: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M9 13h6M9 17h6',
-  invoices: 'M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6',
-  payments: 'M2 6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 10h20',
-  reports: 'M3 3v18h18M8 17v-6M13 17V7M18 17v-3',
-  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z',
-  bell: 'M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
-  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',
-  plus: 'M12 5v14M5 12h14',
-  check: 'M20 6L9 17l-5-5',
-  x: 'M18 6L6 18M6 6l12 12',
-  arrow: 'M5 12h14M13 6l6 6-6 6',
-};
-
-function Icon({ name, size = 20 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={ICON_PATHS[name] || ICON_PATHS.dashboard} />
-    </svg>
-  );
-}
+const NAV = ALL_NAV; // grouped in the sidebar via NAV_GROUPS; all discoverable
 
 function Logo({ t, onClick }) {
   return (
@@ -60,232 +48,14 @@ function LangSelect({ locale, setLocale, t }) {
   );
 }
 
-export function errText(e, t) {
-  if (!e) return t('errorTitle');
-  if (e.kind === 'network' || e.kind === 'timeout') return t('backendDown');
-  if (e.kind === 'forbidden') return t('forbidden');
-  if (e.kind === 'unauthorized') return t('sessionExpired');
-  return e.message && !/^HTTP \d+$/.test(e.message) ? e.message : t('errorTitle');
-}
-
-function labelFor(t, prefix, value) {
-  if (value === undefined || value === null || value === '') return '—';
-  const key = `${prefix}_${String(value).toLowerCase().replace(/[\s-]+/g, '_')}`;
-  return messages.en[key] ? t(key) : String(value);
-}
-const statusLabel = (t, v) => labelFor(t, 'status', v);
-
-function Badge({ t, value }) {
-  const v = String(value || '').toLowerCase();
-  const tone = ['won', 'paid', 'confirmed', 'accepted', 'approved', 'active', 'converted'].includes(v) ? 'ok'
-    : ['lost', 'rejected', 'overdue', 'cancelled', 'disabled', 'reversed'].includes(v) ? 'bad'
-      : ['pending', 'pending_confirmation', 'partially_paid', 'sent', 'qualified', 'invited'].includes(v) ? 'warn' : 'info';
-  return <span className={`badge badge-${tone}`}>{statusLabel(t, value)}</span>;
-}
-
-// Fetch a resource list; tolerates {items,total} and bare arrays.
-function useResource(name, params, enabled = true) {
-  const [rows, setRows] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(enabled);
-  const [error, setError] = useState(null);
-  const seq = useRef(0);
-  const key = JSON.stringify(params || {});
-  const reload = useCallback(async () => {
-    if (!enabled) return;
-    const my = ++seq.current;
-    setLoading(true); setError(null);
-    try {
-      const data = await resourceList(name, JSON.parse(key));
-      if (seq.current !== my) return;
-      const items = asArray(data);
-      setRows(items); setTotal(listTotal(data, items));
-    } catch (e) {
-      if (seq.current !== my) return;
-      if (e.kind === 'unauthorized') window.dispatchEvent(new CustomEvent('nova-auth-expired'));
-      setError(e); setRows([]);
-    } finally { if (seq.current === my) setLoading(false); }
-  }, [name, key, enabled]);
-  useEffect(() => { reload(); }, [reload]);
-  return { rows, setRows, total, loading, error, reload };
-}
-
-function useListControls(rows) {
-  const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
-  const [sort, setSort] = useState('newest');
-  const [page, setPage] = useState(1);
-  const filtered = useMemo(
-    () => sortRecords(filterRecords(rows, { q, status }), sort),
-    [rows, q, status, sort],
-  );
-  const paged = paginate(filtered, page, 10);
-  useEffect(() => { setPage(1); }, [q, status, sort]);
-  return { q, setQ, status, setStatus, sort, setSort, page: paged.page, setPage, filtered, paged };
-}
-
-function Toolbar({ t, ctl, statuses, children }) {
-  return (
-    <div className="toolbar">
-      <label className="search-box">
-        <Icon name="search" size={17} />
-        <input value={ctl.q} onChange={(e) => ctl.setQ(e.target.value)}
-          placeholder={t('searchPlaceholder')} aria-label={t('search')} />
-      </label>
-      {statuses && (
-        <select value={ctl.status} onChange={(e) => ctl.setStatus(e.target.value)} aria-label={t('status')}>
-          <option value="">{t('allStatuses')}</option>
-          {statuses.map((s) => <option key={s} value={s}>{statusLabel(t, s)}</option>)}
-        </select>
-      )}
-      <select value={ctl.sort} onChange={(e) => ctl.setSort(e.target.value)} aria-label={t('sortBy')}>
-        <option value="newest">{t('sortNewest')}</option>
-        <option value="oldest">{t('sortOldest')}</option>
-        <option value="amount_desc">{t('sortAmountDesc')}</option>
-        <option value="amount_asc">{t('sortAmountAsc')}</option>
-        <option value="name">{t('sortName')}</option>
-      </select>
-      <span className="toolbar-spacer" />
-      {children}
-    </div>
-  );
-}
-
-function Pagination({ t, ctl }) {
-  const { paged } = ctl;
-  if (paged.total <= 10) return null;
-  return (
-    <div className="pagination">
-      <button type="button" className="btn btn-ghost btn-sm" disabled={paged.page <= 1}
-        onClick={() => ctl.setPage(paged.page - 1)}>{t('previous')}</button>
-      <span className="muted small">{t('page')} {paged.page} {t('of')} {paged.pages} · {paged.total} {t('records')}</span>
-      <button type="button" className="btn btn-ghost btn-sm" disabled={paged.page >= paged.pages}
-        onClick={() => ctl.setPage(paged.page + 1)}>{t('next')}</button>
-    </div>
-  );
-}
-
-function StateView({ t, loading, error, empty, onRetry, emptyText }) {
-  if (loading) return <div className="state"><span className="spinner" aria-hidden="true" /><p>{t('loading')}</p></div>;
-  if (error) {
-    return (
-      <div className="state state-error" role="alert">
-        <h3>{t('errorTitle')}</h3><p>{errText(error, t)}</p>
-        {onRetry && <button type="button" className="btn btn-primary" onClick={onRetry}>{t('retry')}</button>}
-      </div>
-    );
-  }
-  if (empty) {
-    return <div className="state"><h3>{t('emptyTitle')}</h3><p>{emptyText || t('emptySub')}</p></div>;
-  }
-  return null;
-}
-
-function Modal({ title, onClose, children, wide }) {
-  useEffect(() => {
-    const fn = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
-  }, [onClose]);
-  return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <div className={`modal${wide ? ' modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}
-        onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <h2>{title}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="×"><Icon name="x" size={18} /></button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-// Generic create/edit form. fields: {name,label,type,options,required,step,min}
-function FormModal({ t, title, fields, initial, onClose, onSubmit }) {
-  const [values, setValues] = useState(() => {
-    const v = {};
-    for (const f of fields) v[f.name] = initial?.[f.name] ?? f.default ?? '';
-    return v;
-  });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const submit = async (e) => {
-    e.preventDefault();
-    setBusy(true); setError(null);
-    const body = {};
-    for (const f of fields) {
-      let v = values[f.name];
-      if (f.type === 'number') v = v === '' ? null : Number(v);
-      if (v === '' || v === null || v === undefined) { if (f.required) { setError(t('required')); setBusy(false); return; } continue; }
-      body[f.name] = v;
-    }
-    try { await onSubmit(body); onClose(); }
-    catch (err) { setError(errText(err, t)); }
-    finally { setBusy(false); }
-  };
-  return (
-    <Modal title={title} onClose={onClose}>
-      <form onSubmit={submit} className="form-grid">
-        {fields.map((f) => (
-          <label key={f.name} className={f.wide ? 'field field-wide' : 'field'}>
-            <span>{f.label}{f.required ? ' *' : ''}</span>
-            {f.type === 'select' ? (
-              <select value={values[f.name]} required={f.required}
-                onChange={(e) => setValues({ ...values, [f.name]: e.target.value })}>
-                <option value="">{t('select')}</option>
-                {f.options.map((o) => (
-                  <option key={String(o.value)} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-            ) : f.type === 'textarea' ? (
-              <textarea rows={3} value={values[f.name]}
-                onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} />
-            ) : (
-              <input type={f.type || 'text'} step={f.step} min={f.min} required={f.required}
-                value={values[f.name]}
-                onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} />
-            )}
-          </label>
-        ))}
-        {error && <p className="form-error field-wide" role="alert">{error}</p>}
-        <div className="form-actions field-wide">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>{t('cancel')}</button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? t('loading') : t('save')}</button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-async function act(ctx, fn, successKey, reload) {
-  try {
-    const r = await fn();
-    if (successKey) ctx.notify(ctx.t(successKey));
-    if (reload) await reload();
-    return r;
-  } catch (e) {
-    if (e.kind === 'unauthorized') window.dispatchEvent(new CustomEvent('nova-auth-expired'));
-    ctx.notify(errText(e, ctx.t), 'error');
-    throw e;
-  }
-}
-
-function PageHead({ t, page, children }) {
-  return (
-    <header className="page-head">
-      <div>
-        <h1>{t(`nav_${page}`)}</h1>
-        <p className="muted">{t(`${page}Sub`)}</p>
-      </div>
-      <div className="page-head-actions">{children}</div>
-    </header>
-  );
-}
-
-function customerOptions(customers) {
-  return customers.map((c) => ({ value: c.id, label: recordName(c) }));
-}
+// Same plans as GET /api/billing/plans (backend catalog), shown transparently.
+const LANDING_PLANS = [
+  { key: 'trial', price: 0, seats: 3, leads: 500, credits: 100 },
+  { key: 'starter', price: 19, seats: 5, leads: 5000, credits: 500 },
+  { key: 'growth', price: 49, seats: 20, leads: 50000, credits: 2000 },
+  { key: 'enterprise', price: 149, seats: 100, leads: 500000, credits: 10000 },
+  { key: 'self_hosted', price: 0, seats: null, leads: null, credits: 100 },
+];
 
 // ---------------------------------------------------------------- Landing
 function Landing({ ctx, goAuth }) {
@@ -297,9 +67,10 @@ function Landing({ ctx, goAuth }) {
       <nav className="landing-nav">
         <Logo t={t} onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} />
         <div className="landing-links">
+          <button type="button" onClick={() => scroll('journey')}>{t('navJourney')}</button>
           <button type="button" onClick={() => scroll('features')}>{t('navProduct')}</button>
-          <button type="button" onClick={() => scroll('workflow')}>{t('navWorkflow')}</button>
-          <button type="button" onClick={() => scroll('hosting')}>{t('navHosting')}</button>
+          <button type="button" onClick={() => scroll('integrations')}>{t('navIntegrations')}</button>
+          <button type="button" onClick={() => scroll('pricing')}>{t('navPricing')}</button>
           <button type="button" onClick={() => scroll('faq')}>{t('navFaq')}</button>
         </div>
         <div className="landing-actions">
@@ -321,35 +92,56 @@ function Landing({ ctx, goAuth }) {
           </div>
           <p className="muted small">{t('heroNote')}</p>
           <div className="hero-stats">
-            {[[8, 'statModules'], [3, 'statLanguages'], [2, 'statHosting'], [4, 'statSteps']].map(([n, k]) => (
+            {[[ALL_NAV.length, 'statModules'], [3, 'statLanguages'], [2, 'statHosting'], [4, 'statSteps']].map(([n, k]) => (
               <div key={k}><strong>{fmtNumber(locale, n, 0)}</strong><span>{t(k)}</span></div>
             ))}
           </div>
         </div>
-        <div className="hero-preview" aria-hidden="true">
-          <div className="preview-card">
-            <div className="preview-head"><span>{t('previewPipeline')}</span><span className="preview-dot" /></div>
-            {[['status_new', 82], ['status_qualified', 64], ['status_sent', 47], ['status_won', 31]].map(([k, w]) => (
-              <div key={k} className="preview-row">
-                <span>{t(k)}</span>
-                <span className="preview-bar"><i style={{ width: `${w}%` }} /></span>
-              </div>
-            ))}
+        <div className="hero-preview">
+          <div className="preview-card journey-card">
+            <div className="preview-head"><span>{t('journeyTitle')}</span><span className="preview-dot" /></div>
+            <ol className="journey-flow">
+              {[['journey1', 'leads', 'status_new'], ['journey2', 'deals', 'status_open'],
+                ['journey3', 'quotations', 'status_sent'], ['journey4', 'invoices', 'status_issued'],
+                ['journey5', 'payments', 'status_confirmed']].map(([k, icon, st], i, arr) => (
+                <li key={k}>
+                  <span className="journey-step">
+                    <span className="journey-icon"><Icon name={icon} size={17} /></span>
+                    <span className="journey-label">{t(k)}</span>
+                    <span className="badge badge-info">{t(st)}</span>
+                  </span>
+                  {i < arr.length - 1 && <span className="journey-arrow" aria-hidden="true">↓</span>}
+                </li>
+              ))}
+            </ol>
             <div className="preview-foot">
-              <div><span>{t('previewCollected')}</span><strong className="preview-up">▲</strong></div>
-              <div><span>{t('previewOverdue')}</span><strong className="preview-down">▼</strong></div>
+              <div><span>{t('journeyStale')}</span><strong className="preview-down">●</strong></div>
+              <div><span>{t('weightedPipeline')}</span><strong className="preview-up">▲</strong></div>
             </div>
           </div>
         </div>
       </section>
 
-      <section id="features" className="landing-section">
+      <section id="journey" className="landing-section">
+        <h2>{t('diffTitle')}</h2>
+        <p className="section-sub">{t('journeySub')}</p>
+        <div className="feature-grid">
+          {[['diff1', 'payments'], ['diff2', 'bell'], ['diff3', 'ai'], ['diff4', 'contacts']].map(([k, icon]) => (
+            <article key={k} className="feature-card diff-card">
+              <span className="feature-icon"><Icon name={icon} /></span>
+              <h3>{t(`${k}t`)}</h3><p>{t(`${k}d`)}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section id="features" className="landing-section landing-alt">
         <h2>{t('featuresTitle')}</h2>
         <p className="section-sub">{t('featuresSub')}</p>
         <div className="feature-grid">
           {features.map((i) => (
             <article key={i} className="feature-card">
-              <span className="feature-icon"><Icon name={NAV[i]} /></span>
+              <span className="feature-icon"><Icon name={['leads', 'deals', 'quotations', 'invoices', 'payments', 'accounts'][i - 1]} /></span>
               <h3>{t(`f${i}t`)}</h3><p>{t(`f${i}d`)}</p>
             </article>
           ))}
@@ -368,6 +160,85 @@ function Landing({ ctx, goAuth }) {
         </div>
       </section>
 
+
+      <section id="integrations" className="landing-section">
+        <h2>{t('integrationsTitle')}</h2>
+        <p className="section-sub">{t('integrationsSub')}</p>
+        <div className="integration-grid">
+          {INTEGRATIONS.map((app) => (
+            <div key={app.key} className="integration-chip">
+              <span>{app.name}</span>
+              <span className="badge badge-info">{t('status_not_connected')}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="landing-section landing-alt mobile-section">
+        <div>
+          <h2>{t('mobileTitle')}</h2>
+          <p className="section-sub">{t('mobileSub')}</p>
+          <ul className="mobile-bullets">
+            {['mobileB1', 'mobileB2', 'mobileB3'].map((k) => (
+              <li key={k}><Icon name="check" size={17} /> {t(k)}</li>
+            ))}
+          </ul>
+        </div>
+        <div className="phone-mock" aria-hidden="true">
+          <div className="phone-notch" />
+          <p className="eyebrow eyebrow-dark">{t('group_sales')}</p>
+          <strong>{t('nav_scoring')}</strong>
+          <div className="phone-row"><span className="score-badge score-hot">{t('score_hot')}</span><span className="phone-bar"><i style={{ width: '86%' }} /></span></div>
+          <div className="phone-row"><span className="score-badge score-warm">{t('score_warm')}</span><span className="phone-bar"><i style={{ width: '58%' }} /></span></div>
+          <div className="phone-row"><span className="score-badge score-cold">{t('score_cold')}</span><span className="phone-bar"><i style={{ width: '24%' }} /></span></div>
+          <div className="phone-ai"><Icon name="ai" size={17} /> {t('nav_ai')}</div>
+        </div>
+      </section>
+
+      <section className="landing-section">
+        <h2>{t('compareTitle')}</h2>
+        <div className="table-scroll">
+          <table className="table compare-table">
+            <thead><tr><th>{t('compareFeature')}</th><th>{t('brand')}</th>
+              <th>{t('compareSheets')}</th><th>{t('compareGeneric')}</th></tr></thead>
+            <tbody>
+              {[['cmp1', 1, 0, 1], ['cmp2', 1, 0, 0], ['cmp3', 1, 0, 0],
+                ['cmp4', 1, 0, 1], ['cmp5', 1, 1, 0], ['cmp6', 1, 0, 0]].map(([k, a, b, c]) => (
+                <tr key={k}><td>{t(k)}</td>
+                  {[a, b, c].map((v, i) => (
+                    <td key={i} className={v ? 'cmp-yes' : 'cmp-no'}>{v ? '✓' : '—'}</td>
+                  ))}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="pricing" className="landing-section landing-alt">
+        <h2>{t('pricingTitle')}</h2>
+        <p className="section-sub">{t('pricingSub')}</p>
+        <div className="pricing-grid">
+          {LANDING_PLANS.map((plan) => (
+            <article key={plan.key} className="feature-card pricing-card">
+              <h3>{t(`plan_${plan.key}`)}</h3>
+              <p className="pricing-price">
+                <strong>{fmtMoney(locale, plan.price, 'USD')}</strong>
+                <span className="muted"> {t('perMonth')}</span>
+              </p>
+              <ul className="mini-list">
+                <li><span>{plan.seats === null ? t('unlimited') : fmtNumber(locale, plan.seats, 0)} {t('seatsIncluded')}</span></li>
+                <li><span>{plan.leads === null ? t('unlimited') : fmtNumber(locale, plan.leads, 0)} {t('leadsIncluded')}</span></li>
+                <li><span>{fmtNumber(locale, plan.credits, 0)} {t('aiCreditsMonthly')}</span></li>
+              </ul>
+              <button type="button" className="btn btn-primary btn-block"
+                onClick={() => goAuth('register', plan.key === 'self_hosted' ? 'self_hosted' : 'cloud')}>
+                {t('getStarted')}</button>
+            </article>
+          ))}
+        </div>
+        <p className="muted small">{t('pricingNote')} · {t('trialNoCard')}</p>
+      </section>
+
       <section id="hosting" className="landing-section">
         <h2>{t('hostingTitle')}</h2>
         <p className="section-sub">{t('hostingSub')}</p>
@@ -384,7 +255,7 @@ function Landing({ ctx, goAuth }) {
       <section id="faq" className="landing-section landing-alt">
         <h2>{t('faqTitle')}</h2>
         <div className="faq-list">
-          {[1, 2, 3, 4].map((i) => (
+          {[1, 2, 3, 4, 5, 6].map((i) => (
             <details key={i}><summary>{t(`q${i}`)}</summary><p>{t(`a${i}`)}</p></details>
           ))}
         </div>
@@ -398,6 +269,12 @@ function Landing({ ctx, goAuth }) {
       <footer className="landing-footer">
         <Logo t={t} />
         <span className="muted">{t('tagline')}</span>
+        <nav className="footer-links" aria-label={t('footerProduct')}>
+          <button type="button" className="link" onClick={() => scroll('journey')}>{t('navJourney')}</button>
+          <button type="button" className="link" onClick={() => scroll('integrations')}>{t('navIntegrations')}</button>
+          <button type="button" className="link" onClick={() => scroll('pricing')}>{t('navPricing')}</button>
+          <button type="button" className="link" onClick={() => scroll('faq')}>{t('navFaq')}</button>
+        </nav>
         <span className="muted">© {new Date().getFullYear()} {t('brand')}. {t('footerRights')}</span>
       </footer>
     </div>
@@ -409,10 +286,37 @@ function AuthPage({ ctx, mode, setMode, hosting, onAuthed, goHome }) {
   const { t, locale, setLocale } = ctx;
   const [form, setForm] = useState({
     company_name: '', full_name: '', email: '', password: '', hosting_mode: hosting || 'cloud',
+    business_mode: ctx.mode || 'b2b', currency: 'AED',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [view, setView] = useState('main'); // main | forgot | reset
+  const [google, setGoogle] = useState(null);
+  const [forgotState, setForgotState] = useState(null); // sent | not_configured
+  const [resetForm, setResetForm] = useState({ token: '', new_password: '' });
+  const [resetDone, setResetDone] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.get('/api/auth/google/config', { auth: false })
+      .then((d) => { if (live) setGoogle(d); })
+      .catch(() => { if (live) setGoogle({ configured: false, status: 'not_configured' }); });
+    return () => { live = false; };
+  }, []);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const submitForgot = async (e) => {
+    e.preventDefault(); setBusy(true); setError(null); setForgotState(null);
+    try {
+      const data = await api.post('/api/auth/forgot-password', { email: form.email }, { auth: false });
+      setForgotState(data?.delivery_status === 'not_configured' ? 'not_configured' : 'sent');
+    } catch (err) { setError(errText(err, t)); } finally { setBusy(false); }
+  };
+  const submitReset = async (e) => {
+    e.preventDefault(); setBusy(true); setError(null);
+    try {
+      await api.post('/api/auth/reset-password', resetForm, { auth: false });
+      setResetDone(true);
+    } catch (err) { setError(errText(err, t)); } finally { setBusy(false); }
+  };
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setError(null);
     try {
@@ -422,7 +326,7 @@ function AuthPage({ ctx, mode, setMode, hosting, onAuthed, goHome }) {
       const token = extractToken(data);
       if (!token) throw new Error(t('errorTitle'));
       setToken(token);
-      onAuthed({ user: extractUser(data), company: extractCompany(data) }, mode === 'register', form.hosting_mode);
+      onAuthed({ user: extractUser(data), company: extractCompany(data) }, mode === 'register', form.hosting_mode, form.business_mode);
     } catch (err) { setError(errText(err, t)); }
     finally { setBusy(false); }
   };
@@ -433,15 +337,86 @@ function AuthPage({ ctx, mode, setMode, hosting, onAuthed, goHome }) {
         <LangSelect locale={locale} setLocale={setLocale} t={t} />
       </div>
       <div className="auth-card">
+        {view === 'forgot' ? (
+          <>
+            <h1>{t('forgotTitle')}</h1>
+            <p className="muted">{t('forgotSub')}</p>
+            <form onSubmit={submitForgot} className="form-grid">
+              <label className="field field-wide"><span>{t('email')} *</span>
+                <input required type="email" value={form.email} onChange={set('email')} autoComplete="email" /></label>
+              {forgotState === 'sent' && <p className="notice field-wide" role="status">{t('forgotSent')}</p>}
+              {forgotState === 'not_configured' && <p className="notice field-wide" role="alert">{t('forgotNotConfigured')}</p>}
+              {error && <p className="form-error field-wide" role="alert">{error}</p>}
+              <button type="submit" className="btn btn-primary btn-lg btn-block field-wide" disabled={busy}>
+                {busy ? t('loading') : t('forgotSend')}
+              </button>
+            </form>
+            <p className="auth-switch">
+              <button type="button" className="link" onClick={() => setView('reset')}>{t('haveResetToken')}</button>
+              {' · '}
+              <button type="button" className="link" onClick={() => setView('main')}>{t('backToSignIn')}</button>
+            </p>
+          </>
+        ) : view === 'reset' ? (
+          <>
+            <h1>{t('resetTitle')}</h1>
+            {resetDone ? (
+              <>
+                <p className="notice" role="status">{t('resetDone')}</p>
+                <button type="button" className="btn btn-primary btn-lg btn-block"
+                  onClick={() => { setView('main'); setMode('login'); }}>{t('signIn')}</button>
+              </>
+            ) : (
+              <form onSubmit={submitReset} className="form-grid">
+                <label className="field field-wide"><span>{t('resetToken')} *</span>
+                  <input required dir="ltr" value={resetForm.token}
+                    onChange={(e) => setResetForm({ ...resetForm, token: e.target.value })} /></label>
+                <label className="field field-wide"><span>{t('newPassword')} *</span>
+                  <input required type="password" value={resetForm.new_password} autoComplete="new-password"
+                    onChange={(e) => setResetForm({ ...resetForm, new_password: e.target.value })} /></label>
+                {error && <p className="form-error field-wide" role="alert">{error}</p>}
+                <button type="submit" className="btn btn-primary btn-lg btn-block field-wide" disabled={busy}>
+                  {busy ? t('loading') : t('resetTitle')}
+                </button>
+              </form>
+            )}
+            <p className="auth-switch">
+              <button type="button" className="link" onClick={() => setView('main')}>{t('backToSignIn')}</button>
+            </p>
+          </>
+        ) : (
+          <>
         <h1>{mode === 'register' ? t('registerTitle') : t('loginTitle')}</h1>
         <p className="muted">{mode === 'register' ? t('registerSub') : t('loginSub')}</p>
+        <p><span className="badge badge-ok">{t('trialNoCard')}</span></p>
         <form onSubmit={submit} className="form-grid">
+          <fieldset className="field field-wide hosting-fieldset">
+            <legend>{t('chooseMode')}</legend>
+            <div className="mode-cards">
+              {[['b2b', 'modeB2b', 'modeB2bHint', 'accounts'], ['b2c', 'modeB2c', 'modeB2cHint', 'contacts']]
+                .map(([value, lk, hk, icon]) => (
+                  <label key={value} className={`mode-card${form.business_mode === value ? ' selected' : ''}`}>
+                    <input type="radio" name="business_mode" value={value}
+                      checked={form.business_mode === value}
+                      onChange={() => setForm({ ...form, business_mode: value })} />
+                    <span className="feature-icon"><Icon name={icon} size={20} /></span>
+                    <strong>{t(lk)}</strong>
+                    <small>{t(hk)}</small>
+                  </label>
+                ))}
+            </div>
+          </fieldset>
           {mode === 'register' && (
             <>
               <label className="field"><span>{t('companyName')} *</span>
                 <input required value={form.company_name} onChange={set('company_name')} autoComplete="organization" /></label>
               <label className="field"><span>{t('fullName')} *</span>
                 <input required value={form.full_name} onChange={set('full_name')} autoComplete="name" /></label>
+              <label className="field"><span>{t('defaultCurrency')}</span>
+                <select value={form.currency} onChange={set('currency')}>
+                  {currencyOptions(locale, form.currency).map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>))}
+                </select></label>
             </>
           )}
           <label className="field field-wide"><span>{t('email')} *</span>
@@ -471,7 +446,21 @@ function AuthPage({ ctx, mode, setMode, hosting, onAuthed, goHome }) {
             {mode === 'register' ? t('signIn') : t('createWorkspace')}
           </button>
         </p>
+        {mode === 'login' && (
+          <p className="auth-switch">
+            <button type="button" className="link" onClick={() => setView('forgot')}>{t('forgotPassword')}</button>
+          </p>
+        )}
+        <div className="auth-divider" aria-hidden="true"><span>{t('orDivider')}</span></div>
+        <button type="button" className="btn btn-ghost btn-block" disabled={!(google?.live || google?.callback_implemented) || !google?.authorize_url}
+          title={(google?.live || google?.callback_implemented) ? '' : t('googleNotConfigured')}
+          onClick={() => { if (google?.authorize_url) window.location.href = google.authorize_url; }}>
+          <span className="google-g" aria-hidden="true">G</span> {t('googleSignIn')}
+        </button>
+        {!(google?.live || google?.callback_implemented) && <p className="muted small auth-google-note">{t('googleNotConfigured')}</p>}
         <button type="button" className="link" onClick={goHome}>{t('backHome')}</button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -594,23 +583,46 @@ function Dashboard({ ctx }) {
       value: Number(pick(r, 'value', 'total', 'amount', 'count', 'invoiced')) || 0,
     })) : [];
   const feed = [...data.activities, ...data.notifications].slice(0, 8);
+  // Money is grouped by currency and never summed across currencies; the KPI
+  // headline shows the workspace currency, other currencies ride as a hint.
+  const moneyGroups = {
+    kpiPipelineValue: groupByCurrency(data.deals.filter((d) => !['won', 'lost'].includes(d.status)), recordAmount, currency),
+    kpiWon: groupByCurrency(data.deals.filter((d) => d.status === 'won'), recordAmount, currency),
+    kpiInvoiced: groupByCurrency(data.invoices, (i) => Number(pick(i, 'total', 'amount', 'grand_total')) || 0, currency),
+    kpiCollected: groupByCurrency(data.payments.filter((x) => x.status === 'confirmed'), recordAmount, currency),
+    kpiOutstanding: groupByCurrency(data.invoices, invoiceBalance, currency),
+    kpiOverdue: groupByCurrency(overdueRows, invoiceBalance, currency),
+  };
+  const kpiIcons = { kpiLeads: 'leads', kpiDeals: 'deals', kpiPipelineValue: 'reports',
+    kpiWon: 'check', kpiInvoiced: 'invoices', kpiCollected: 'payments',
+    kpiOutstanding: 'billing', kpiOverdue: 'bell' };
+  const hasSample = !!(data.dash.sample_data || data.dash.is_sample || data.dash.has_sample_data
+    || ctx.company?.sample_data || ctx.company?.is_sample);
   return (
     <>
       <PageHead t={t} page="dashboard">
         <button type="button" className="btn btn-ghost" onClick={load}>{t('refresh')}</button>
       </PageHead>
+      {hasSample && <SampleBanner ctx={ctx} onCleared={load} />}
       <div className="kpi-grid">
-        {kpis.map(([k, v, money]) => (
-          <div key={k} className="kpi-card">
-            <span>{t(k)}</span>
-            <strong>{money ? fmtMoney(locale, v, currency) : fmtNumber(locale, v, 0)}</strong>
-          </div>
-        ))}
-        <div className="kpi-card">
-          <span>{t('kpiConversion')}</span>
-          <strong>{fmtPercent(locale, num('conversion_rate', 'lead_conversion') ?? (data.leads.length ? converted / data.leads.length : 0))}</strong>
-        </div>
+        {kpis.map(([k, v, money]) => {
+          const groups = money ? moneyGroups[k] : null;
+          const headline = groups?.find((g) => g.currency === currency) || groups?.[0];
+          const others = groups ? groups.filter((g) => g !== headline) : [];
+          return (
+            <KpiCard key={k} icon={kpiIcons[k]} label={t(k)}
+              value={money
+                ? fmtMoney(locale, headline ? headline.total : v, headline?.currency || currency)
+                : fmtNumber(locale, v, 0)}
+              hint={others.length
+                ? others.map((g) => fmtMoney(locale, g.total, g.currency)).join(' · ')
+                : undefined} />
+          );
+        })}
+        <KpiCard icon="scoring" label={t('kpiConversion')}
+          value={fmtPercent(locale, num('conversion_rate', 'lead_conversion') ?? (data.leads.length ? converted / data.leads.length : 0))} />
       </div>
+      <SetupGuide ctx={ctx} />
       <div className="dash-grid">
         <section className="card">
           <h2>{t('chartPipeline')}</h2>
@@ -633,6 +645,8 @@ function Dashboard({ ctx }) {
             <button type="button" className="btn btn-soft" onClick={() => go('deals')}>{t('newDeal')}</button>
             <button type="button" className="btn btn-soft" onClick={() => go('quotations')}>{t('newQuotation')}</button>
             <button type="button" className="btn btn-soft" onClick={() => go('payments')}>{t('recordPayment')}</button>
+            <button type="button" className="btn btn-soft" onClick={() => go('contacts')}>{t('newContact')}</button>
+            <button type="button" className="btn btn-soft" onClick={() => go('ai')}>{t('nav_ai')}</button>
           </div>
           <h2 className="card-subhead">{t('upcomingFollowUps')}</h2>
           {overdueRows.length ? (
@@ -670,9 +684,11 @@ function Leads({ ctx }) {
   const ctl = useListControls(res.rows);
   useEffect(() => { setCtlSeed({ q: ctl.q, status: ctl.status }); }, [ctl.q, ctl.status]);
   const [editing, setEditing] = useState(null); // {} create, row edit
+  const [briefing, setBriefing] = useState(null);
+  const [importing, setImporting] = useState(false);
   const fields = [
     { name: 'name', label: t('leadName'), required: true },
-    { name: 'company_name', label: t('leadCompany') },
+    { name: 'company_name', label: ctx.ent.account },
     { name: 'email', label: t('email'), type: 'email' },
     { name: 'phone', label: t('phone'), type: 'tel' },
     { name: 'source', label: t('source'), type: 'select', default: 'website',
@@ -680,6 +696,8 @@ function Leads({ ctx }) {
     { name: 'status', label: t('status'), type: 'select', default: 'new',
       options: LEAD_STATUSES.map((s) => ({ value: s, label: statusLabel(t, s) })) },
     { name: 'expected_value', label: t('expectedValue'), type: 'number', step: '0.01', min: '0' },
+    { name: 'currency', label: t('currency'), type: 'select', default: currency,
+      options: currencyOptions(locale, currency) },
     { name: 'notes', label: t('notes'), type: 'textarea', wide: true },
   ];
   const save = (body) => act(ctx, () => (editing?.id
@@ -688,6 +706,9 @@ function Leads({ ctx }) {
   return (
     <>
       <PageHead t={t} page="leads">
+        <button type="button" className="btn btn-ghost" onClick={() => setImporting(true)}>
+          <Icon name="upload" size={15} /> {t('importData')}
+        </button>
         <button type="button" className="btn btn-primary" onClick={() => setEditing({})}>
           <Icon name="plus" size={16} /> {t('newLead')}
         </button>
@@ -700,8 +721,8 @@ function Leads({ ctx }) {
         <div className="card table-card">
           <table className="table">
             <thead><tr>
-              <th>{t('leadName')}</th><th>{t('leadCompany')}</th><th>{t('email')}</th>
-              <th>{t('source')}</th><th>{t('expectedValue')}</th><th>{t('status')}</th>
+              <th>{t('leadName')}</th><th>{ctx.ent.account}</th><th>{t('email')}</th>
+              <th>{t('source')}</th><th>{t('expectedValue')}</th><th>{t('score')}</th><th>{t('status')}</th>
               <th>{t('createdAt')}</th><th>{t('actions')}</th>
             </tr></thead>
             <tbody>
@@ -712,6 +733,7 @@ function Leads({ ctx }) {
                   <td>{l.email || '—'}</td>
                   <td>{labelFor(t, 'source', l.source)}</td>
                   <td>{fmtMoney(locale, pick(l, 'expected_value', 'value', 'amount'), l.currency || currency)}</td>
+                  <td><ScoreBadge t={t} row={l} /></td>
                   <td><Badge t={t} value={l.status} /></td>
                   <td>{fmtDate(locale, l.created_at)}</td>
                   <td><div className="row-actions">
@@ -721,6 +743,7 @@ function Leads({ ctx }) {
                         {t('convertLead')}
                       </button>
                     )}
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBriefing(l)}>{t('briefingTab')}</button>
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(l)}>{t('edit')}</button>
                     <button type="button" className="btn btn-danger btn-sm"
                       onClick={() => window.confirm(t('confirmDelete'))
@@ -738,6 +761,13 @@ function Leads({ ctx }) {
       {editing && (
         <FormModal t={t} title={editing.id ? t('editLead') : t('newLead')} fields={fields}
           initial={editing} onClose={() => setEditing(null)} onSubmit={save} />
+      )}
+      {briefing && (
+        <BriefingModal ctx={ctx} entityType="lead" record={briefing} onClose={() => setBriefing(null)} />
+      )}
+      {importing && (
+        <ImportWizard ctx={ctx} defaultEntity="leads"
+          onClose={() => setImporting(false)} onDone={res.reload} />
       )}
     </>
   );
@@ -757,6 +787,7 @@ function Deals({ ctx }) {
   const customers = useResource('customers');
   const [view, setView] = useState('board');
   const [editing, setEditing] = useState(null);
+  const [briefing, setBriefing] = useState(null);
   const [dragId, setDragId] = useState(null);
   const [pipelineStages, setPipelineStages] = useState([]);
   const ctl = useListControls(deals.rows);
@@ -799,9 +830,11 @@ function Deals({ ctx }) {
   };
   const fields = [
     { name: 'title', label: t('dealTitle'), required: true, wide: true },
-    { name: 'customer_id', label: t('customer'), type: 'select', options: customerOptions(customers.rows) },
-    { name: 'customer_name', label: `${t('customer')} (${t('name')})` },
+    { name: 'customer_id', label: ctx.ent.customer, type: 'select', options: customerOptions(customers.rows) },
+    { name: 'customer_name', label: `${ctx.ent.customer} (${t('name')})` },
     { name: 'amount', label: t('amount'), type: 'number', step: '0.01', min: '0' },
+    { name: 'currency', label: t('currency'), type: 'select', default: currency,
+      options: currencyOptions(locale, currency) },
     { name: 'stage_id', label: t('stage'), type: 'select',
       options: stages.filter((s) => s.id != null).map((s) => ({ value: s.id, label: s.name })) },
     { name: 'probability', label: t('probability'), type: 'number', step: '1', min: '0' },
@@ -865,6 +898,7 @@ function Deals({ ctx }) {
                         <div className="deal-meta">
                           {d.probability != null && <span>{fmtPercent(locale, d.probability)}</span>}
                           {d.expected_close_date && <span>{fmtDate(locale, d.expected_close_date)}</span>}
+                          <ScoreBadge t={t} row={d} />
                           <Badge t={t} value={d.status || 'open'} />
                         </div>
                         <div className="row-actions">
@@ -874,6 +908,7 @@ function Deals({ ctx }) {
                           <button type="button" className="btn btn-ghost btn-sm" disabled={si === stages.length - 1}
                             aria-label={t('moveNext')} title={t('moveNext')}
                             onClick={() => move(d, stages[si + 1])}>›</button>
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBriefing(d)}>{t('briefingTab')}</button>
                           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(d)}>{t('edit')}</button>
                           <button type="button" className="btn btn-danger btn-sm"
                             onClick={() => window.confirm(t('confirmDelete'))
@@ -893,8 +928,8 @@ function Deals({ ctx }) {
       {!deals.loading && !deals.error && visible.length > 0 && view === 'list' && (
         <div className="card table-card">
           <table className="table">
-            <thead><tr><th>{t('dealTitle')}</th><th>{t('customer')}</th><th>{t('stage')}</th>
-              <th>{t('amount')}</th><th>{t('probability')}</th><th>{t('expectedClose')}</th>
+            <thead><tr><th>{t('dealTitle')}</th><th>{ctx.ent.customer}</th><th>{t('stage')}</th>
+              <th>{t('amount')}</th><th>{t('score')}</th><th>{t('probability')}</th><th>{t('expectedClose')}</th>
               <th>{t('status')}</th><th>{t('actions')}</th></tr></thead>
             <tbody>
               {ctl.paged.items.map((d) => (
@@ -903,10 +938,12 @@ function Deals({ ctx }) {
                   <td>{pick(d, 'customer_name', 'company_name') || '—'}</td>
                   <td>{stageOf(d, stages)?.name || '—'}</td>
                   <td>{fmtMoney(locale, recordAmount(d), d.currency || currency)}</td>
+                  <td><ScoreBadge t={t} row={d} /></td>
                   <td>{d.probability != null ? fmtPercent(locale, d.probability) : '—'}</td>
                   <td>{fmtDate(locale, d.expected_close_date)}</td>
                   <td><Badge t={t} value={d.status || 'open'} /></td>
                   <td><div className="row-actions">
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBriefing(d)}>{t('briefingTab')}</button>
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(d)}>{t('edit')}</button>
                     <button type="button" className="btn btn-danger btn-sm"
                       onClick={() => window.confirm(t('confirmDelete'))
@@ -918,6 +955,9 @@ function Deals({ ctx }) {
           </table>
           <Pagination t={t} ctl={ctl} />
         </div>
+      )}
+      {briefing && (
+        <BriefingModal ctx={ctx} entityType="deal" record={briefing} onClose={() => setBriefing(null)} />
       )}
       {editing && (
         <FormModal t={t} title={editing.id ? t('editDeal') : t('newDeal')} fields={fields}
@@ -991,12 +1031,12 @@ function QuotationEditor({ ctx, initial, customers, onClose, onSaved }) {
       <form onSubmit={save} className="form-grid">
         <label className="field field-wide"><span>{t('title')} *</span>
           <input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
-        <label className="field"><span>{t('customer')}</span>
+        <label className="field"><span>{ctx.ent.customer}</span>
           <select value={form.customer_id} onChange={(e) => setForm({ ...form, customer_id: e.target.value })}>
             <option value="">{t('select')}</option>
             {customerOptions(customers).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select></label>
-        <label className="field"><span>{t('customer')} ({t('name')})</span>
+        <label className="field"><span>{ctx.ent.customer} ({t('name')})</span>
           <input value={form.customer_name} onChange={(e) => setForm({ ...form, customer_name: e.target.value })} /></label>
         <label className="field"><span>{t('status')}</span>
           <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
@@ -1006,7 +1046,8 @@ function QuotationEditor({ ctx, initial, customers, onClose, onSaved }) {
           <input type="date" value={form.valid_until} onChange={(e) => setForm({ ...form, valid_until: e.target.value })} /></label>
         <label className="field"><span>{t('currency')}</span>
           <select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
-            {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            {currencyOptions(locale, form.currency).map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>))}
           </select></label>
         <div className="field field-wide">
           <span>{t('items')}</span>
@@ -1150,11 +1191,11 @@ function Invoices({ ctx }) {
   const rows = tab === 'overdue' ? (overdue ?? res.rows.filter((i) => isOverdue(i))) : res.rows;
   const ctl = useListControls(rows);
   const fields = [
-    { name: 'customer_id', label: t('customer'), type: 'select', options: customerOptions(customers.rows) },
-    { name: 'customer_name', label: `${t('customer')} (${t('name')})` },
+    { name: 'customer_id', label: ctx.ent.customer, type: 'select', options: customerOptions(customers.rows) },
+    { name: 'customer_name', label: `${ctx.ent.customer} (${t('name')})` },
     { name: 'total', label: t('grandTotal'), type: 'number', step: '0.01', min: '0', required: true },
     { name: 'currency', label: t('currency'), type: 'select', default: currency,
-      options: CURRENCIES.map((c) => ({ value: c, label: c })) },
+      options: currencyOptions(locale, currency) },
     { name: 'issue_date', label: t('issueDate'), type: 'date' },
     { name: 'due_date', label: t('dueDate'), type: 'date' },
     { name: 'status', label: t('status'), type: 'select', default: 'issued',
@@ -1251,8 +1292,10 @@ function Payments({ ctx }) {
         value: i.id,
         label: `${pick(i, 'number', 'invoice_number') || `#${i.id}`} — ${i.customer_name || ''} (${fmtMoney(locale, invoiceBalance(i), i.currency || currency)})`,
       })) },
-    { name: 'customer_name', label: `${t('customer')} (${t('name')})` },
+    { name: 'customer_name', label: `${ctx.ent.customer} (${t('name')})` },
     { name: 'amount', label: t('amount'), type: 'number', step: '0.01', min: '0', required: true },
+    { name: 'currency', label: t('currency'), type: 'select', default: currency,
+      options: currencyOptions(locale, currency) },
     { name: 'method', label: t('paymentMethod'), type: 'select', default: 'bank_transfer',
       options: PAYMENT_METHODS.map((m) => ({ value: m, label: labelFor(t, 'method', m) })) },
     { name: 'reference', label: t('reference') },
@@ -1360,7 +1403,10 @@ function Reports({ ctx }) {
     } finally { setLoading(false); }
   }, []);
   useEffect(() => { load(applied); }, [applied, load]);
-  const scalars = data ? flattenObject(data).filter(([, v]) => typeof v === 'number') : [];
+  const scalars = data ? flattenObject(data).filter(([path, v]) => typeof v === 'number'
+    && !(data.by_currency && !path.startsWith('by_currency')
+      && /value|amount|total_sales|invoiced|collected|outstanding|overdue|revenue|balance/.test(path)
+      && !/count|rate/.test(path))) : [];
   const tables = data && typeof data === 'object'
     ? Object.entries(data).filter(([, v]) => Array.isArray(v) && v.length && typeof v[0] === 'object')
     : [];
@@ -1414,6 +1460,8 @@ function Reports({ ctx }) {
           ))}
         </div>
       )}
+      <ForecastSection ctx={ctx} />
+      <ReportsByCurrency ctx={ctx} />
       {!loading && !error && tables.map(([name, rows]) => {
         const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))].slice(0, 6);
         const heading = name.includes('stage') ? t('reportByStage')
@@ -1443,13 +1491,41 @@ function Reports({ ctx }) {
   );
 }
 
+function ReportsByCurrency({ ctx }) {
+  const { t, locale, currency } = ctx;
+  const deals = useResource('deals');
+  const invoices = useResource('invoices');
+  const payments = useResource('payments');
+  const sections = [
+    ['kpiPipelineValue', groupByCurrency(deals.rows.filter((d) => !['won', 'lost'].includes(d.status)), recordAmount, currency)],
+    ['kpiInvoiced', groupByCurrency(invoices.rows, (i) => Number(pick(i, 'total', 'amount', 'grand_total')) || 0, currency)],
+    ['kpiCollected', groupByCurrency(payments.rows.filter((x) => x.status === 'confirmed'), recordAmount, currency)],
+    ['kpiOutstanding', groupByCurrency(invoices.rows, invoiceBalance, currency)],
+  ];
+  return (
+    <section className="card">
+      <span className="eyebrow eyebrow-dark">{t('byCurrency')}</span>
+      <h2>{t('reportSummary')} · {t('currency')}</h2>
+      <div className="dash-grid">
+        {sections.map(([k, groups]) => (
+          <div key={k}>
+            <h3>{t(k)}</h3>
+            <MoneyGroups locale={locale} groups={groups} emptyText={t('noReportData')} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------- Settings
 function Settings({ ctx }) {
   const { t } = ctx;
   const [tab, setTab] = useState('company');
   const tabs = [
-    ['company', 'settingsCompany'], ['team', 'settingsTeam'], ['stages', 'settingsStages'],
-    ['features', 'settingsFeatures'], ['hosting', 'settingsHosting'], ['audit', 'settingsAudit'],
+    ['company', 'settingsCompany'], ['workspace', 'settingsWorkspace'], ['team', 'settingsTeam'],
+    ['stages', 'settingsStages'], ['fields', 'settingsFields'], ['features', 'settingsFeatures'],
+    ['hosting', 'settingsHosting'], ['setup', 'settingsSetup'], ['audit', 'settingsAudit'],
   ];
   return (
     <>
@@ -1461,6 +1537,9 @@ function Settings({ ctx }) {
         ))}
       </div>
       {tab === 'company' && <CompanySettings ctx={ctx} />}
+      {tab === 'workspace' && <WorkspaceSettings ctx={ctx} />}
+      {tab === 'fields' && <section className="card"><CustomFields ctx={ctx} /></section>}
+      {tab === 'setup' && <SetupGuide ctx={ctx} />}
       {tab === 'team' && <TeamSettings ctx={ctx} />}
       {tab === 'stages' && <StageSettings ctx={ctx} />}
       {tab === 'features' && <FeatureSettings ctx={ctx} />}
@@ -1468,25 +1547,6 @@ function Settings({ ctx }) {
       {tab === 'audit' && <AuditSettings ctx={ctx} />}
     </>
   );
-}
-
-function useEndpoint(path, fallbackPath) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const load = useCallback(async () => {
-    setLoading(true); setError(null);
-    try { setData(await api.get(path)); }
-    catch (e) {
-      if (fallbackPath) {
-        try { setData(await api.get(fallbackPath)); setLoading(false); return; } catch { /* fall through */ }
-      }
-      if (e.kind === 'unauthorized') window.dispatchEvent(new CustomEvent('nova-auth-expired'));
-      setError(e);
-    } finally { setLoading(false); }
-  }, [path, fallbackPath]);
-  useEffect(() => { load(); }, [load]);
-  return { data, setData, loading, error, reload: load };
 }
 
 function CompanySettings({ ctx }) {
@@ -1534,8 +1594,10 @@ function CompanySettings({ ctx }) {
           <input value={form.address} onChange={set('address')} /></label>
         <label className="field"><span>{t('defaultCurrency')}</span>
           <select value={form.default_currency} onChange={set('default_currency')}>
-            {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select></label>
+            {currencyOptions(ctx.locale, form.default_currency).map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>))}
+          </select>
+          <small className="muted">{t('currencyHint')}</small></label>
         <label className="field"><span>{t('defaultTaxRate')}</span>
           <input type="number" step="0.01" min="0" value={form.default_tax_rate} onChange={set('default_tax_rate')} /></label>
         <label className="field"><span>{t('language')}</span>
@@ -1671,7 +1733,7 @@ function StageSettings({ ctx }) {
 
 function FeatureSettings({ ctx }) {
   const { t, user } = ctx;
-  const ep = useEndpoint('/api/features', '/api/resources/feature_flags');
+  const ep = useEndpoint('/api/features', { fallbackPath: '/api/resources/feature_flags' });
   const features = asArray(ep.data?.features ?? ep.data);
   const admin = isAdmin(user);
   const decide = (f, action, key) => {
@@ -1823,10 +1885,17 @@ function Notifications({ ctx }) {
 const PAGES = {
   dashboard: Dashboard, leads: Leads, deals: Deals, quotations: Quotations,
   invoices: Invoices, payments: Payments, reports: Reports, settings: Settings,
+  contacts: Contacts, accounts: Accounts, ai: AiAssistant, scoring: LeadScoring,
+  automations: Automations, leadforms: LeadForms, targets: Targets,
+  integrations: Integrations, developer: Developer, billing: Billing,
 };
 
+export function navLabel(ctx, id) {
+  return id === 'accounts' ? ctx.ent.accounts : ctx.t(`nav_${id}`);
+}
+
 function Shell({ ctx, page, go, onSignOut }) {
-  const { t, locale, setLocale, user, company } = ctx;
+  const { t, locale, setLocale, user, company, mode, theme, setTheme } = ctx;
   const Page = PAGES[page] || Dashboard;
   const userName = pick(user || {}, 'full_name', 'name', 'email') || '';
   return (
@@ -1834,16 +1903,22 @@ function Shell({ ctx, page, go, onSignOut }) {
       <aside className="sidebar">
         <Logo t={t} onClick={() => go('dashboard')} />
         <p className="sidebar-tagline">{t('tagline')}</p>
-        <nav aria-label={t('brand')}>
-          {NAV.map((id) => (
-            <button key={id} type="button" className={page === id ? 'active' : ''}
-              aria-current={page === id ? 'page' : undefined} onClick={() => go(id)}>
-              <Icon name={id} size={19} /><span>{t(`nav_${id}`)}</span>
-            </button>
+        <nav aria-label={t('brand')} className="sidebar-nav">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.key} className="nav-group">
+              <p className="nav-group-label">{t(`group_${group.key}`)}</p>
+              {group.items.map((id) => (
+                <button key={id} type="button" className={page === id ? 'active' : ''}
+                  aria-current={page === id ? 'page' : undefined} onClick={() => go(id)}>
+                  <Icon name={id} size={19} /><span>{navLabel(ctx, id)}</span>
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="sidebar-foot">
           {company?.name && <p className="sidebar-company">{company.name}</p>}
+          <span className="mode-badge">{mode === 'b2c' ? t('modeB2c') : t('modeB2b')}</span>
           <LangSelect locale={locale} setLocale={setLocale} t={t} />
         </div>
       </aside>
@@ -1851,6 +1926,11 @@ function Shell({ ctx, page, go, onSignOut }) {
         <header className="topbar">
           <span className="topbar-company">{company?.name || t('brand')}</span>
           <span className="toolbar-spacer" />
+          <span className="mode-badge mode-badge-top">{mode === 'b2c' ? 'B2C' : 'B2B'}</span>
+          <button type="button" className="icon-btn" aria-label={t('toggleTheme')}
+            title={t('toggleTheme')} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
+          </button>
           <Notifications ctx={ctx} />
           <span className="user-chip">
             <span className="avatar">{initials(userName)}</span>
@@ -1865,11 +1945,12 @@ function Shell({ ctx, page, go, onSignOut }) {
           <Page ctx={ctx} />
         </main>
       </div>
+      <FloatingAi ctx={ctx} />
       <nav className="mobile-nav" aria-label={t('brand')}>
         {NAV.map((id) => (
           <button key={id} type="button" className={page === id ? 'active' : ''}
             aria-current={page === id ? 'page' : undefined} onClick={() => go(id)}>
-            <Icon name={id} size={20} /><span>{t(`nav_${id}`)}</span>
+            <Icon name={id} size={20} /><span>{navLabel(ctx, id)}</span>
           </button>
         ))}
       </nav>
@@ -1891,7 +1972,33 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [company, setCompany] = useState(null);
   const [toast, setToast] = useState(null);
+  const [mode, setModeState] = useState(() => {
+    try { return normalizeMode(localStorage.getItem('nova_crm_mode')); } catch { return 'b2b'; }
+  });
+  const [theme, setThemeState] = useState(() => {
+    try {
+      const saved = localStorage.getItem('nova_crm_theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    } catch { return 'light'; }
+  });
   const t = useCallback((key) => translate(locale, key), [locale]);
+
+  const setBusinessMode = useCallback((value) => {
+    const next = normalizeMode(value);
+    setModeState(next);
+    try { localStorage.setItem('nova_crm_mode', next); } catch { /* noop */ }
+  }, []);
+  const setTheme = useCallback((value) => {
+    setThemeState(value);
+    try { localStorage.setItem('nova_crm_theme', value); } catch { /* noop */ }
+  }, []);
+  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  // Server-reported workspace mode wins over the local preference.
+  useEffect(() => {
+    const serverMode = pick(company || {}, 'business_mode', 'mode');
+    if (serverMode) setBusinessMode(serverMode);
+  }, [company, setBusinessMode]);
 
   const setLocale = useCallback((loc) => {
     setLocaleState(loc);
@@ -1948,8 +2055,13 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const entKeys = entityLabelKeys(mode);
   const ctx = {
-    t, locale, setLocale, user, company, notify,
+    t, locale, setLocale, user, company, notify, mode, setBusinessMode, theme, setTheme,
+    ent: {
+      account: t(entKeys.account), accounts: t(entKeys.accounts),
+      customer: t(entKeys.customer), customers: t(entKeys.customers),
+    },
     currency: pick(company || {}, 'currency', 'default_currency') || 'USD',
     go: (p) => { setPage(p); window.scrollTo({ top: 0 }); },
   };
@@ -1967,8 +2079,9 @@ export default function App() {
       {view === 'auth' && (
         <AuthPage ctx={ctx} mode={authMode} setMode={setAuthMode} hosting={hosting}
           goHome={() => setView('landing')}
-          onAuthed={({ user: u, company: c }, isRegister, host) => {
+          onAuthed={({ user: u, company: c }, isRegister, host, businessMode) => {
             setUser(u); setCompany(c); setHosting(host);
+            if (businessMode) setBusinessMode(businessMode);
             setView(isRegister ? 'onboarding' : 'app');
             // Refresh profile (role/company) in background; UI already usable.
             api.get('/api/auth/me').then((me) => {

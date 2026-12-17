@@ -179,7 +179,25 @@ export function flattenObject(obj, prefix = '', out = []) {
   return out;
 }
 
-export const CURRENCIES = ['USD', 'EUR', 'AED', 'SAR', 'EGP', 'MAD', 'DZD', 'TND', 'KWD', 'QAR', 'GBP'];
+// World + Arab currencies (AED and DZD first-class). Display names come from
+// Intl.DisplayNames at runtime, so no translation table is needed.
+export const CURRENCIES = [
+  'AED', 'DZD', 'SAR', 'QAR', 'KWD', 'BHD', 'OMR', 'EGP', 'MAD', 'TND', 'LYD',
+  'JOD', 'LBP', 'IQD', 'YER', 'SDG', 'SYP', 'MRU', 'SOS', 'DJF', 'KMF',
+  'USD', 'EUR', 'GBP', 'CHF', 'JPY', 'CNY', 'INR', 'PKR', 'TRY', 'CAD',
+  'AUD', 'NZD', 'SGD', 'HKD', 'KRW', 'ZAR', 'NGN', 'KES', 'BRL', 'MXN', 'SEK',
+  'NOK', 'DKK', 'PLN', 'THB', 'IDR', 'MYR', 'PHP', 'RUB',
+];
+
+export function currencyName(locale, code) {
+  try {
+    return new Intl.DisplayNames([LOCALE_TAGS[locale] || 'en-US'], { type: 'currency' }).of(code) || code;
+  } catch { return code; }
+}
+export function currencyOptions(locale, current) {
+  const codes = current && !CURRENCIES.includes(current) ? [current, ...CURRENCIES] : CURRENCIES;
+  return codes.map((c) => ({ value: c, label: `${c} — ${currencyName(locale, c)}` }));
+}
 export const LEAD_STATUSES = ['new', 'contacted', 'qualified', 'converted', 'lost'];
 export const QUOTATION_STATUSES = ['draft', 'sent', 'accepted', 'rejected', 'expired'];
 export const INVOICE_STATUSES = ['draft', 'issued', 'partially_paid', 'paid', 'overdue', 'cancelled'];
